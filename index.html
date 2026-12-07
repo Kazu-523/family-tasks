@@ -1,0 +1,1180 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>家族タスク管理（共有版）</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+    <style>
+      :root {
+        --bg: #f4f6f3;
+        --surface: #ffffff;
+        --surface-2: #edf1ec;
+        --ink: #1e2a24;
+        --muted: #5d6f66;
+        --line: #dde4dc;
+        --accent: #0e7a5f;
+        --accent-strong: #0a5f4a;
+        --accent-soft: #e2f1ea;
+        --warn: #b3372a;
+        --warn-soft: #fbe9e5;
+        --amber: #9a6a12;
+        --amber-soft: #faf0d7;
+        --shadow: 0 1px 3px rgba(20, 40, 30, .10);
+        --radius: 14px;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #121714;
+          --surface: #1d2621;
+          --surface-2: #26312b;
+          --ink: #e9f0ec;
+          --muted: #9db1a6;
+          --line: #33413a;
+          --accent: #3ec79e;
+          --accent-strong: #6fd8b8;
+          --accent-soft: #173b30;
+          --warn: #f0927f;
+          --warn-soft: #452420;
+          --amber: #e8c26a;
+          --amber-soft: #40360f;
+          --shadow: 0 1px 3px rgba(0, 0, 0, .4);
+        }
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
+        font-size: 16px;
+        line-height: 1.55;
+        padding-bottom: calc(76px + env(safe-area-inset-bottom));
+      }
+      button, [role="button"], select, input, textarea { font: inherit; color: inherit; }
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
+      button { cursor: pointer; }
+      main { max-width: 640px; margin: 0 auto; padding: 16px 14px 8px; }
+      h1 { font-size: 1.35rem; margin: 4px 0 2px; letter-spacing: .01em; }
+      h2 { font-size: 1.05rem; margin: 26px 0 10px; display: flex; align-items: baseline; gap: 8px; }
+      h2 .count { color: var(--muted); font-size: .85rem; font-weight: 600; }
+      .sub { color: var(--muted); font-size: .9rem; margin: 0 0 6px; }
+      .hidden { display: none !important; }
+
+      /* ---------- gate ---------- */
+      .gate-wrap { max-width: 420px; margin: 12vh auto 0; padding: 0 18px; }
+      .gate-card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 26px 22px; box-shadow: var(--shadow); }
+      .gate-card h1 { text-align: center; margin-bottom: 6px; }
+      .gate-card p { color: var(--muted); font-size: .92rem; text-align: center; margin: 0 0 18px; }
+      .gate-card input { width: 100%; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 1.05rem; text-align: center; letter-spacing: .08em; }
+      .gate-card .err { color: var(--warn); font-size: .88rem; min-height: 1.4em; text-align: center; margin: 8px 0 0; }
+      .btn-primary {
+        width: 100%; margin-top: 12px; padding: 12px; border: none; border-radius: 12px;
+        background: var(--accent); color: #fff; font-weight: 700; font-size: 1rem;
+      }
+      @media (prefers-color-scheme: dark) { .btn-primary { color: #0c1a14; } }
+      .btn-primary:disabled { opacity: .45; cursor: default; }
+
+      /* ---------- cards ---------- */
+      .card {
+        background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+        padding: 13px 14px 11px; margin-bottom: 10px; box-shadow: var(--shadow);
+      }
+      .card-top { display: flex; align-items: flex-start; gap: 10px; }
+      .cat-icon { font-size: 1.55rem; line-height: 1.25; flex: none; width: 2rem; text-align: center; }
+      .card-main { flex: 1; min-width: 0; }
+      .card-name { font-weight: 700; font-size: 1.02rem; overflow-wrap: anywhere; }
+      .card-meta { color: var(--muted); font-size: .83rem; margin-top: 1px; }
+      .card-meta .prev { color: var(--muted); }
+      .date-chip {
+        flex: none; font-size: .8rem; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+        background: var(--accent-soft); color: var(--accent-strong); white-space: nowrap; margin-top: 2px;
+      }
+      .date-chip.overdue { background: var(--warn-soft); color: var(--warn); }
+      .date-chip.moved { background: var(--amber-soft); color: var(--amber); }
+      .card-actions { display: flex; gap: 8px; margin-top: 11px; }
+      .card-actions button {
+        flex: 1; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2);
+        padding: 8px 4px; font-size: .9rem; font-weight: 600; min-height: 2.6rem;
+      }
+      .card-actions button.done-btn { background: var(--accent); border-color: var(--accent); color: #fff; }
+      @media (prefers-color-scheme: dark) { .card-actions button.done-btn { color: #0c1a14; } }
+      .card-actions button:active { filter: brightness(.94); }
+      .empty { color: var(--muted); text-align: center; padding: 26px 10px; font-size: .95rem; }
+      .done-item {
+        display: flex; gap: 10px; align-items: baseline; background: var(--surface);
+        border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 8px;
+      }
+      .done-item .who { color: var(--accent-strong); font-weight: 700; }
+      .done-item .tname { font-weight: 600; }
+
+      .add-btn {
+        width: 100%; padding: 12px; border-radius: 12px; border: 1.5px dashed var(--accent);
+        background: transparent; color: var(--accent-strong); font-weight: 700; margin: 4px 0 14px;
+      }
+
+      /* ---------- history ---------- */
+      .hist-row {
+        background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+        padding: 11px 14px; margin-bottom: 8px; display: flex; gap: 10px; align-items: flex-start;
+      }
+      .hist-row .grow { flex: 1; min-width: 0; }
+      .hist-row .tname { font-weight: 700; }
+      .hist-row .detail { color: var(--muted); font-size: .85rem; }
+      .tag { display: inline-block; font-size: .75rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); margin-right: 6px; }
+      .tag.skip { background: var(--warn-soft); color: var(--warn); }
+      .tag.move { background: var(--amber-soft); color: var(--amber); }
+      .undo-btn { flex: none; border: 1px solid var(--line); background: var(--surface-2); border-radius: 9px; padding: 6px 12px; font-size: .85rem; font-weight: 600; }
+
+      /* ---------- chores ---------- */
+      .summary-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 6px; }
+      .summary-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 13px 14px; box-shadow: var(--shadow); }
+      .summary-card .child { font-weight: 800; font-size: 1.05rem; }
+      .summary-card .month-amt { font-size: 1.5rem; font-weight: 800; color: var(--accent-strong); margin: 2px 0 0; }
+      .summary-card .detail { color: var(--muted); font-size: .82rem; }
+      .flow-label { font-weight: 700; font-size: .9rem; margin: 18px 0 8px; }
+      .flow-label .step { display: inline-block; background: var(--accent); color: #fff; border-radius: 999px; width: 1.35rem; height: 1.35rem; text-align: center; line-height: 1.35rem; font-size: .8rem; margin-right: 6px; vertical-align: -2px; }
+      @media (prefers-color-scheme: dark) { .flow-label .step { color: #0c1a14; } }
+      .toggle-row { display: flex; gap: 8px; flex-wrap: wrap; }
+      .toggle-chip {
+        border: 1.5px solid var(--line); background: var(--surface); border-radius: 999px;
+        padding: 8px 18px; font-weight: 700; min-height: 2.75rem;
+      }
+      .toggle-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+      @media (prefers-color-scheme: dark) { .toggle-chip.on { color: #0c1a14; } }
+      input[type="date"], input[type="month"], input[type="number"], input[type="text"], select, textarea {
+        border: 1.5px solid var(--line); border-radius: 10px; background: var(--surface);
+        padding: 9px 11px; font-size: 1rem; width: 100%;
+      }
+      .chore-item { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 10px; overflow: hidden; box-shadow: var(--shadow); }
+      .chore-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px 8px; }
+      .chore-head .cname { font-weight: 700; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+      .chore-head .base { color: var(--muted); font-size: .82rem; white-space: nowrap; }
+      .mini-btn { border: 1px solid var(--line); background: var(--surface-2); border-radius: 8px; padding: 4px 10px; font-size: .8rem; font-weight: 600; min-height: 2.1rem; }
+      .split { display: flex; border-top: 1px solid var(--line); }
+      .split button { flex: 1; border: none; padding: 12px 6px; font-weight: 700; font-size: .95rem; min-height: 3.4rem; }
+      .split button small { display: block; font-weight: 600; font-size: .78rem; opacity: .85; }
+      .split .self { background: var(--accent-soft); color: var(--accent-strong); border-right: 1px solid var(--line); }
+      .split .asked { background: var(--surface); color: var(--ink); }
+      .split button:active { filter: brightness(.93); }
+      .rec-row { display: flex; gap: 8px; align-items: baseline; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px; margin-bottom: 7px; font-size: .93rem; }
+      .rec-row .grow { flex: 1; min-width: 0; }
+      .rec-row .amt { font-weight: 800; white-space: nowrap; }
+      .rec-row .meta { color: var(--muted); font-size: .8rem; }
+      .del-x { border: none; background: transparent; color: var(--muted); font-size: 1.05rem; padding: 4px 8px; min-height: 2.25rem; }
+
+      /* ---------- memo ---------- */
+      textarea.memo { min-height: 46vh; line-height: 1.7; resize: vertical; }
+      .save-row { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+      .save-row .btn-primary { width: auto; margin: 0; padding: 11px 28px; }
+      .save-status { color: var(--muted); font-size: .88rem; }
+
+      /* ---------- bottom nav ---------- */
+      nav.tabbar {
+        position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+        background: var(--surface); border-top: 1px solid var(--line);
+        display: flex; padding-bottom: env(safe-area-inset-bottom);
+      }
+      nav.tabbar button {
+        flex: 1; border: none; background: transparent; padding: 8px 2px 7px;
+        font-size: .78rem; font-weight: 600; color: var(--muted); min-height: 3.6rem;
+      }
+      nav.tabbar button .ic { display: block; font-size: 1.3rem; line-height: 1.2; }
+      nav.tabbar button.on { color: var(--accent-strong); }
+
+      /* ---------- modal ---------- */
+      .overlay {
+        position: fixed; inset: 0; z-index: 60; background: rgba(10, 18, 14, .5);
+        display: flex; align-items: flex-end; justify-content: center;
+      }
+      .sheet {
+        background: var(--surface); width: 100%; max-width: 640px; max-height: 92vh; overflow-y: auto;
+        border-radius: 20px 20px 0 0; padding: 20px 18px calc(20px + env(safe-area-inset-bottom));
+      }
+      @media (min-width: 700px) { .overlay { align-items: center; } .sheet { border-radius: 20px; } }
+      .sheet h3 { margin: 0 0 4px; font-size: 1.12rem; }
+      .sheet .sheet-sub { color: var(--muted); font-size: .88rem; margin: 0 0 14px; }
+      .field { margin-bottom: 14px; }
+      .field > label { display: block; font-weight: 700; font-size: .88rem; margin-bottom: 6px; }
+      .sheet-actions { display: flex; gap: 10px; margin-top: 18px; }
+      .sheet-actions button { flex: 1; padding: 12px; border-radius: 12px; font-weight: 700; border: 1px solid var(--line); background: var(--surface-2); min-height: 3.1rem; }
+      .sheet-actions .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+      @media (prefers-color-scheme: dark) { .sheet-actions .primary { color: #0c1a14; } }
+      .sheet-actions .primary:disabled { opacity: .45; }
+      .sheet-actions .danger { background: var(--warn-soft); border-color: var(--warn-soft); color: var(--warn); }
+      .wd-row { display: flex; gap: 6px; flex-wrap: wrap; }
+      .wd-chip { width: 2.9rem; height: 2.9rem; border-radius: 50%; border: 1.5px solid var(--line); background: var(--surface); font-weight: 700; padding: 0; }
+      .wd-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+      @media (prefers-color-scheme: dark) { .wd-chip.on { color: #0c1a14; } }
+
+      /* ---------- toast ---------- */
+      #toast {
+        position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(92px + env(safe-area-inset-bottom));
+        z-index: 80; background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 999px;
+        font-size: .9rem; font-weight: 600; box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity .25s;
+        max-width: 88vw; text-align: center;
+      }
+      #toast.show { opacity: 1; }
+      .loading { text-align: center; color: var(--muted); padding: 40px 0; }
+      .sync-note { text-align: center; color: var(--muted); font-size: .78rem; margin: 18px 0 4px; }
+    </style>
+  </head>
+  <body>
+    <!-- ======== 家族コード ゲート ======== -->
+    <div id="gate" class="hidden">
+      <div class="gate-wrap">
+        <div class="gate-card">
+          <h1>🏠 家族タスク管理</h1>
+          <p id="gate-msg">読み込み中…</p>
+          <input id="gate-input" type="text" autocomplete="off" placeholder="家族コード" />
+          <p class="err" id="gate-err"></p>
+          <button class="btn-primary" id="gate-btn">入る</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======== アプリ本体 ======== -->
+    <div id="app" class="hidden">
+      <main>
+        <!-- 今日 -->
+        <section id="view-today">
+          <h1 id="today-title">今日</h1>
+          <p class="sub" id="today-sub"></p>
+          <h2>やること <span class="count" id="today-count"></span></h2>
+          <div id="today-list"></div>
+          <h2>今日できたこと</h2>
+          <div id="today-done"></div>
+        </section>
+
+        <!-- タスク -->
+        <section id="view-tasks" class="hidden">
+          <h1>タスク</h1>
+          <p class="sub">今後の予定を日付順に表示しています（タスクごとに最大6回分）</p>
+          <button class="add-btn" id="add-task-btn">＋ タスクを追加</button>
+          <div id="tasks-list"></div>
+        </section>
+
+        <!-- 履歴 -->
+        <section id="view-history" class="hidden">
+          <h1>履歴</h1>
+          <h2>完了履歴</h2>
+          <div id="history-list"></div>
+          <h2>スキップ・日付変更</h2>
+          <div id="exceptions-list"></div>
+        </section>
+
+        <!-- お手伝い -->
+        <section id="view-chores" class="hidden">
+          <h1>お手伝い</h1>
+          <p class="sub" id="chores-month-label"></p>
+          <div class="summary-grid" id="chores-summary"></div>
+
+          <p class="flow-label"><span class="step">1</span>誰がやった？</p>
+          <div class="toggle-row" id="chore-child-row"></div>
+
+          <p class="flow-label"><span class="step">2</span>いつの分？</p>
+          <input type="date" id="chore-date" />
+
+          <p class="flow-label"><span class="step">3</span>何をやった？（タップで記録）</p>
+          <div id="chore-items"></div>
+          <button class="add-btn" id="add-chore-btn">＋ 項目を追加</button>
+
+          <h2>最近の記録</h2>
+          <div id="chore-records"></div>
+        </section>
+
+        <!-- 仕様メモ -->
+        <section id="view-memo" class="hidden">
+          <h1>仕様メモ</h1>
+          <p class="sub">家族みんなで共有するメモです。編集して保存すると全員の画面に反映されます。</p>
+          <textarea class="memo" id="memo-text" placeholder="メモはまだありません"></textarea>
+          <div class="save-row">
+            <button class="btn-primary" id="memo-save">保存する</button>
+            <span class="save-status" id="memo-status"></span>
+          </div>
+        </section>
+
+        <p class="sync-note" id="sync-note"></p>
+      </main>
+
+      <nav class="tabbar" id="tabbar">
+        <button data-tab="today" class="on"><span class="ic">📅</span>今日</button>
+        <button data-tab="tasks"><span class="ic">📋</span>タスク</button>
+        <button data-tab="history"><span class="ic">🕘</span>履歴</button>
+        <button data-tab="chores"><span class="ic">🪙</span>お手伝い</button>
+        <button data-tab="memo"><span class="ic">📝</span>メモ</button>
+      </nav>
+    </div>
+
+    <!-- ======== モーダル置き場 ======== -->
+    <div id="modal-root"></div>
+    <div id="toast"></div>
+
+    <script>
+      "use strict";
+      /* ================= 設定 ================= */
+      var SUPABASE_URL = "https://qurcowwqsfkbfhwcbzs.supabase.co";
+      var SUPABASE_KEY = "sb_publishable_bc1a-a5DhfSxq6m-LObDXg_FubfnNtg";
+      var MEMBERS = ["かずま", "あき", "なのは", "ゆづる"];
+      var CHILDREN = ["なのは", "ゆづる"];
+      var CATEGORIES = [
+        { name: "猫", icon: "🐱" }, { name: "ゴミ", icon: "🗑️" }, { name: "風呂", icon: "🛁" },
+        { name: "キッチン", icon: "🍳" }, { name: "洗面所", icon: "🪥" }, { name: "リビング", icon: "🛋️" },
+        { name: "掃除", icon: "🧹" }, { name: "締め切り", icon: "⚠️" }, { name: "その他", icon: "📦" }
+      ];
+      var WD_NAMES = ["日", "月", "火", "水", "木", "金", "土"];
+      var LS_CODE_KEY = "family_tasks_code";
+
+      /* ================= 日付ユーティリティ（JST基準・日付のみ） ================= */
+      var DAY_MS = 86400000;
+      function todayStr() {
+        // 現在時刻をJSTにずらしてUTCとして読むことでJSTの「今日」を得る
+        return new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+      }
+      function parseD(s) { return Date.parse(s + "T00:00:00Z"); }
+      function fmtD(ms) { return new Date(ms).toISOString().slice(0, 10); }
+      function addDays(s, n) { return fmtD(parseD(s) + n * DAY_MS); }
+      function diffDays(a, b) { return Math.round((parseD(a) - parseD(b)) / DAY_MS); }
+      function weekdayOf(s) { return new Date(parseD(s)).getUTCDay(); }
+      function parts(s) { var d = new Date(parseD(s)); return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() }; }
+      function fmtMD(s) { var p = parts(s); return p.m + "/" + p.d + "(" + WD_NAMES[weekdayOf(s)] + ")"; }
+      function fmtFull(s) { var p = parts(s); return p.y + "年" + p.m + "月" + p.d + "日(" + WD_NAMES[weekdayOf(s)] + ")"; }
+      function selfPrice(base) { return Math.round(base * 1.5 / 10) * 10; }
+      function yen(n) { return "¥" + Number(n).toLocaleString("ja-JP"); }
+      function esc(s) {
+        return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+          return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+        });
+      }
+
+      /* ================= 繰り返しルール ================= */
+      // nth: 1-4=第n曜日 / 5=最終週 / 6=第5週がある月だけ
+      function nthWeekdayDate(y, m, wd, nth) {
+        var first = Date.UTC(y, m - 1, 1);
+        var lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+        var firstWd = new Date(first).getUTCDay();
+        var firstOcc = 1 + ((wd - firstWd + 7) % 7);
+        if (nth >= 1 && nth <= 4) {
+          var d = firstOcc + (nth - 1) * 7;
+          return d <= lastDay ? fmtD(Date.UTC(y, m - 1, d)) : null;
+        }
+        if (nth === 5) {
+          var d5 = firstOcc;
+          while (d5 + 7 <= lastDay) d5 += 7;
+          return fmtD(Date.UTC(y, m - 1, d5));
+        }
+        if (nth === 6) {
+          var d6 = firstOcc + 28;
+          return d6 <= lastDay ? fmtD(Date.UTC(y, m - 1, d6)) : null;
+        }
+        return null;
+      }
+      function matchesRule(t, dateStr) {
+        var p = parts(dateStr);
+        switch (t.rule_type) {
+          case "once":
+            return t.due_date === dateStr;
+          case "weekly":
+            if (t.start_date && dateStr < t.start_date) return false;
+            return (t.weekdays || []).indexOf(weekdayOf(dateStr)) >= 0;
+          case "biweekly":
+            if (!t.anchor_date || dateStr < t.anchor_date) return false;
+            return diffDays(dateStr, t.anchor_date) % 14 === 0;
+          case "monthly_date":
+            if (t.start_date && dateStr < t.start_date) return false;
+            return p.d === t.day_of_month;
+          case "monthly_nth_weekday":
+            if (t.start_date && dateStr < t.start_date) return false;
+            return nthWeekdayDate(p.y, p.m, t.weekday, t.nth) === dateStr;
+          case "months_nth_weekday": {
+            if (!t.anchor_month) return false;
+            var ap = parts(t.anchor_month);
+            var mdiff = (p.y - ap.y) * 12 + (p.m - ap.m);
+            if (mdiff < 0) return false;
+            var iv = t.interval_months || 1;
+            if (mdiff % iv !== 0) return false;
+            return nthWeekdayDate(p.y, p.m, t.weekday, t.nth) === dateStr;
+          }
+        }
+        return false;
+      }
+      function ruleLabel(t) {
+        switch (t.rule_type) {
+          case "once": return "1回のみ";
+          case "weekly": return "毎週" + (t.weekdays || []).slice().sort(function (a, b) { return a - b; }).map(function (w) { return WD_NAMES[w]; }).join("・") + "曜";
+          case "biweekly": return t.anchor_date ? "隔週" + WD_NAMES[weekdayOf(t.anchor_date)] + "曜" : "隔週";
+          case "monthly_date": return "毎月" + t.day_of_month + "日";
+          case "monthly_nth_weekday": return "毎月" + nthLabel(t.nth) + WD_NAMES[t.weekday] + "曜";
+          case "months_nth_weekday": return (t.interval_months || 1) + "ヶ月ごと" + nthLabel(t.nth) + WD_NAMES[t.weekday] + "曜";
+        }
+        return "";
+      }
+      function nthLabel(nth) {
+        if (nth === 5) return "最終";
+        if (nth === 6) return "第5";
+        return "第" + nth;
+      }
+      function catIcon(name) {
+        for (var i = 0; i < CATEGORIES.length; i++) if (CATEGORIES[i].name === name) return CATEGORIES[i].icon;
+        return "📦";
+      }
+
+      /* ================= 状態 ================= */
+      var sb = null;
+      var state = {
+        tasks: [], completions: [], exceptions: [], chores: [], choreRecords: [],
+        memo: "", loaded: false, lastSync: null
+      };
+      var ui = { tab: "today", choreChild: CHILDREN[0], modalCleanup: null };
+
+      function $(id) { return document.getElementById(id); }
+      var toastTimer = null;
+      function toast(msg) {
+        var el = $("toast");
+        el.textContent = msg;
+        el.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { el.classList.remove("show"); }, 2600);
+      }
+
+      /* ================= データ取得 ================= */
+      function taskById(id) {
+        for (var i = 0; i < state.tasks.length; i++) if (String(state.tasks[i].id) === String(id)) return state.tasks[i];
+        return null;
+      }
+      async function fetchAll() {
+        var res = await Promise.all([
+          sb.from("tasks").select("*").order("id"),
+          sb.from("completions").select("*").order("done_date", { ascending: false }),
+          sb.from("occurrence_exceptions").select("*").order("scheduled_date", { ascending: false }),
+          sb.from("chores").select("*").order("id"),
+          sb.from("chore_records").select("*").order("done_on", { ascending: false }).order("id", { ascending: false }),
+          sb.from("app_kv").select("*").eq("key", "memo")
+        ]);
+        for (var i = 0; i < res.length; i++) {
+          if (res[i].error) throw res[i].error;
+        }
+        state.tasks = res[0].data || [];
+        state.completions = res[1].data || [];
+        state.exceptions = res[2].data || [];
+        state.chores = res[3].data || [];
+        state.choreRecords = res[4].data || [];
+        var memoRow = (res[5].data || [])[0];
+        state.memo = memoRow ? (memoRow.value || "") : "";
+        state.loaded = true;
+        state.lastSync = new Date();
+        render();
+      }
+      var refetchQueued = false;
+      function queueRefetch() {
+        if (refetchQueued) return;
+        refetchQueued = true;
+        setTimeout(function () {
+          refetchQueued = false;
+          fetchAll().catch(function (e) { console.warn("refetch failed", e); });
+        }, 350);
+      }
+
+      /* ================= 発生回（オカレンス）計算 ================= */
+      // 戻り値: [{task, scheduled(元の予定日), date(例外適用後の実施予定日), moved}]
+      function buildOccurrences() {
+        var today = todayStr();
+        var excMap = {}; // task_id|scheduled_date -> exception
+        state.exceptions.forEach(function (e) { excMap[e.task_id + "|" + e.scheduled_date] = e; });
+        var doneMap = {}; // task_id|scheduled_date -> completion
+        state.completions.forEach(function (c) { doneMap[c.task_id + "|" + c.scheduled_date] = c; });
+        var all = [];
+        state.tasks.forEach(function (t) {
+          // 探索開始: ルールの起点と「1年前」のうち早い方（ただし最大400日前まで）
+          var starts = [addDays(today, -400)];
+          [t.start_date, t.anchor_date, t.due_date].forEach(function (s) { if (s) starts.push(s); });
+          starts.sort();
+          var from = starts[0] < addDays(today, -400) ? addDays(today, -400) : starts[0];
+          var futureCount = 0;
+          var cur = from;
+          var guard = 0;
+          while (guard++ < 1500) {
+            if (matchesRule(t, cur)) {
+              var exc = excMap[t.id + "|" + cur];
+              if (!exc || exc.kind !== "skip") {
+                var eff = (exc && exc.kind === "move" && exc.moved_to) ? exc.moved_to : cur;
+                var occ = { task: t, scheduled: cur, date: eff, moved: eff !== cur, done: !!doneMap[t.id + "|" + cur] };
+                all.push(occ);
+                if (!occ.done && eff >= today) futureCount++;
+              }
+            }
+            if (cur > addDays(today, 370) || futureCount >= 8) break;
+            cur = addDays(cur, 1);
+          }
+        });
+        return all;
+      }
+      function lastCompletion(tid) {
+        var best = null;
+        state.completions.forEach(function (c) {
+          if (String(c.task_id) !== String(tid)) return;
+          if (!best || c.done_date > best.done_date || (c.done_date === best.done_date && c.scheduled_date > best.scheduled_date)) best = c;
+        });
+        return best;
+      }
+
+      /* ================= カード描画 ================= */
+      function cardHTML(occ, opts) {
+        opts = opts || {};
+        var t = occ.task, today = todayStr();
+        var chipCls = occ.date < today ? "date-chip overdue" : (occ.moved ? "date-chip moved" : "date-chip");
+        var chipTxt = fmtMD(occ.date) + (occ.date < today ? " 超過" : occ.date === today ? " 今日" : "");
+        if (occ.moved) chipTxt += "（変更）";
+        var next = opts.nextByTask ? opts.nextByTask[t.id] : null;
+        var meta = esc(ruleLabel(t)) + (next ? " · 次回 " + fmtMD(next) : "");
+        var prev = lastCompletion(t.id);
+        var prevHTML = "";
+        if (prev) {
+          var who = (prev.done_by_list || []).join("・");
+          prevHTML = '<div class="card-meta prev">前回 ' + fmtMD(prev.done_date) + (who ? " " + esc(who) + "が実施" : "") + "</div>";
+        }
+        var editBtn = opts.editable ? '<button data-act="edit">編集</button>' : "";
+        return '<div class="card">' +
+          '<div class="card-top"><div class="cat-icon">' + catIcon(t.category) + '</div>' +
+          '<div class="card-main"><div class="card-name">' + esc(t.name) + '</div>' +
+          '<div class="card-meta">' + meta + '</div>' + prevHTML + '</div>' +
+          '<div class="' + chipCls + '">' + chipTxt + '</div></div>' +
+          '<div class="card-actions">' +
+          '<button class="done-btn" data-act="done">✓ 完了</button>' +
+          '<button data-act="skip">スキップ</button>' +
+          '<button data-act="move">日付変更</button>' + editBtn +
+          '</div></div>';
+      }
+      function bindCards(container, occs, opts) {
+        container.querySelectorAll(".card").forEach(function (card, i) {
+          var occ = occs[i];
+          if (!occ) return;
+          card.querySelectorAll("button[data-act]").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+              var act = btn.getAttribute("data-act");
+              if (act === "done") openCompleteModal(occ);
+              else if (act === "skip") doSkip(occ);
+              else if (act === "move") openMoveModal(occ);
+              else if (act === "edit") openTaskForm(occ.task);
+            });
+          });
+        });
+      }
+      function nextByTaskMap(occs) {
+        var today = todayStr(), map = {};
+        occs.forEach(function (o) {
+          if (o.done || o.date < today) return;
+          if (!map[o.task.id] || o.date < map[o.task.id]) map[o.task.id] = o.date;
+        });
+        return map;
+      }
+
+      /* ================= 各タブ描画 ================= */
+      function render() {
+        if (!state.loaded) return;
+        renderToday(); renderTasks(); renderHistory(); renderChores(); renderMemo();
+        if (state.lastSync) {
+          var hh = String(state.lastSync.getHours()).padStart(2, "0");
+          var mm = String(state.lastSync.getMinutes()).padStart(2, "0");
+          $("sync-note").textContent = "最終同期 " + hh + ":" + mm + "（他の端末の変更は自動で反映されます）";
+        }
+      }
+      function renderToday() {
+        var today = todayStr();
+        var p = parts(today);
+        $("today-title").textContent = p.m + "月" + p.d + "日(" + WD_NAMES[weekdayOf(today)] + ")";
+        var occs = buildOccurrences();
+        var nextMap = nextByTaskMap(occs);
+        var due = occs.filter(function (o) { return !o.done && o.date <= today; })
+          .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.task.name < b.task.name ? -1 : 1); });
+        $("today-sub").textContent = due.length ? "期限超過と今日の予定です" : "今日の予定はありません";
+        $("today-count").textContent = due.length ? due.length + "件" : "";
+        $("today-list").innerHTML = due.length
+          ? due.map(function (o) { return cardHTML(o, { nextByTask: nextMap }); }).join("")
+          : '<div class="empty">🎉 今日やることは全部終わっています</div>';
+        bindCards($("today-list"), due, {});
+        var doneToday = state.completions.filter(function (c) { return c.done_date === today; });
+        $("today-done").innerHTML = doneToday.length
+          ? doneToday.map(function (c) {
+              var t = taskById(c.task_id);
+              var who = (c.done_by_list || []).join("・") || "誰か";
+              return '<div class="done-item"><span>✅</span><span><span class="tname">' + esc(t ? t.name : "(削除済みタスク)") + '</span><br><span class="who">' + esc(who) + '</span> がやってくれました</span></div>';
+            }).join("")
+          : '<div class="empty">まだ記録がありません</div>';
+      }
+      function renderTasks() {
+        var today = todayStr();
+        var occs = buildOccurrences();
+        var nextMap = nextByTaskMap(occs);
+        var perTask = {};
+        var upcoming = occs.filter(function (o) { return !o.done && o.date >= today; })
+          .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; })
+          .filter(function (o) {
+            perTask[o.task.id] = (perTask[o.task.id] || 0) + 1;
+            return perTask[o.task.id] <= 6;
+          });
+        $("tasks-list").innerHTML = upcoming.length
+          ? upcoming.map(function (o) { return cardHTML(o, { nextByTask: nextMap, editable: true }); }).join("")
+          : '<div class="empty">今後の予定はありません。「＋ タスクを追加」から登録できます</div>';
+        bindCards($("tasks-list"), upcoming, { editable: true });
+      }
+      function renderHistory() {
+        var hl = $("history-list");
+        hl.innerHTML = state.completions.length
+          ? state.completions.map(function (c) {
+              var t = taskById(c.task_id);
+              var who = (c.done_by_list || []).join("・");
+              return '<div class="hist-row"><div class="grow"><div class="tname">' + esc(t ? t.name : "(削除済みタスク)") + '</div>' +
+                '<div class="detail">予定日 ' + fmtMD(c.scheduled_date) + ' ・ 実施日 ' + fmtMD(c.done_date) + (who ? ' ・ ' + esc(who) : '') + '</div></div>' +
+                '<button class="undo-btn" data-undo-completion="' + c.id + '">取り消し</button></div>';
+            }).join("")
+          : '<div class="empty">完了履歴はまだありません</div>';
+        hl.querySelectorAll("[data-undo-completion]").forEach(function (btn) {
+          btn.addEventListener("click", async function () {
+            if (!(await confirmAction("この完了記録を取り消しますか？"))) return;
+            var r = await sb.from("completions").delete().eq("id", btn.getAttribute("data-undo-completion"));
+            if (r.error) { toast("取り消しに失敗しました"); return; }
+            toast("完了を取り消しました");
+            queueRefetch();
+          });
+        });
+        var el = $("exceptions-list");
+        el.innerHTML = state.exceptions.length
+          ? state.exceptions.map(function (e) {
+              var t = taskById(e.task_id);
+              var tag = e.kind === "skip" ? '<span class="tag skip">スキップ</span>' : '<span class="tag move">日付変更</span>';
+              var detail = "予定日 " + fmtMD(e.scheduled_date) + (e.kind === "move" && e.moved_to ? " → " + fmtMD(e.moved_to) + " に変更" : "");
+              return '<div class="hist-row"><div class="grow"><div class="tname">' + esc(t ? t.name : "(削除済みタスク)") + '</div>' +
+                '<div class="detail">' + tag + detail + '</div></div>' +
+                '<button class="undo-btn" data-undo-exception="' + e.id + '">取り消し</button></div>';
+            }).join("")
+          : '<div class="empty">スキップ・日付変更はありません</div>';
+        el.querySelectorAll("[data-undo-exception]").forEach(function (btn) {
+          btn.addEventListener("click", async function () {
+            if (!(await confirmAction("この例外を取り消しますか？"))) return;
+            var r = await sb.from("occurrence_exceptions").delete().eq("id", btn.getAttribute("data-undo-exception"));
+            if (r.error) { toast("取り消しに失敗しました"); return; }
+            toast("例外を取り消しました");
+            queueRefetch();
+          });
+        });
+      }
+      function renderChores() {
+        var today = todayStr();
+        var ym = today.slice(0, 7);
+        var pm = parts(today);
+        $("chores-month-label").textContent = pm.y + "年" + pm.m + "月のお手伝い記録";
+        $("chores-summary").innerHTML = CHILDREN.map(function (child) {
+          var month = state.choreRecords.filter(function (r) { return r.child_name === child && r.done_on.slice(0, 7) === ym; });
+          var all = state.choreRecords.filter(function (r) { return r.child_name === child; });
+          var mAmt = month.reduce(function (s, r) { return s + (r.amount || 0); }, 0);
+          var aAmt = all.reduce(function (s, r) { return s + (r.amount || 0); }, 0);
+          return '<div class="summary-card"><div class="child">' + esc(child) + '</div>' +
+            '<div class="detail">今月</div><div class="month-amt">' + yen(mAmt) + '</div>' +
+            '<div class="detail">今月 ' + month.length + '件 ・ 累計 ' + yen(aAmt) + '（' + all.length + '件）</div></div>';
+        }).join("");
+        // 誰がやった？
+        var row = $("chore-child-row");
+        row.innerHTML = CHILDREN.map(function (c) {
+          return '<button class="toggle-chip' + (ui.choreChild === c ? " on" : "") + '" data-child="' + esc(c) + '">' + esc(c) + '</button>';
+        }).join("");
+        row.querySelectorAll("[data-child]").forEach(function (b) {
+          b.addEventListener("click", function () { ui.choreChild = b.getAttribute("data-child"); renderChores(); });
+        });
+        var dateInput = $("chore-date");
+        if (!dateInput.value) dateInput.value = today;
+        dateInput.max = today;
+        // 項目
+        var items = $("chore-items");
+        items.innerHTML = state.chores.length
+          ? state.chores.map(function (ch) {
+              return '<div class="chore-item"><div class="chore-head"><span class="cname">' + esc(ch.name) + '</span>' +
+                '<span class="base">基準 ' + yen(ch.base_price) + '</span>' +
+                '<button class="mini-btn" data-edit-chore="' + ch.id + '">編集</button></div>' +
+                '<div class="split">' +
+                '<button class="self" data-rec="' + ch.id + '|self">自分から<small>' + yen(selfPrice(ch.base_price)) + '</small></button>' +
+                '<button class="asked" data-rec="' + ch.id + '|asked">言われて<small>' + yen(ch.base_price) + '</small></button>' +
+                '</div></div>';
+            }).join("")
+          : '<div class="empty">項目がありません。「＋ 項目を追加」から登録してください</div>';
+        items.querySelectorAll("[data-rec]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var pr = b.getAttribute("data-rec").split("|");
+            recordChore(pr[0], pr[1]);
+          });
+        });
+        items.querySelectorAll("[data-edit-chore]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var ch = state.chores.filter(function (x) { return String(x.id) === b.getAttribute("data-edit-chore"); })[0];
+            if (ch) openChoreForm(ch);
+          });
+        });
+        // 最近の記録
+        var recs = state.choreRecords.slice(0, 60);
+        $("chore-records").innerHTML = recs.length
+          ? recs.map(function (r) {
+              return '<div class="rec-row"><div class="grow"><b>' + esc(r.child_name) + '</b> ・ ' + esc(r.chore_name) +
+                '<div class="meta">' + fmtMD(r.done_on) + ' ・ ' + (r.kind === "self" ? "自分から" : "言われて") + '</div></div>' +
+                '<span class="amt">' + yen(r.amount) + '</span>' +
+                '<button class="del-x" data-del-rec="' + r.id + '" aria-label="記録を削除">✕</button></div>';
+            }).join("")
+          : '<div class="empty">記録はまだありません</div>';
+        $("chore-records").querySelectorAll("[data-del-rec]").forEach(function (b) {
+          b.addEventListener("click", async function () {
+            if (!(await confirmAction("この記録を削除しますか？"))) return;
+            var r = await sb.from("chore_records").delete().eq("id", b.getAttribute("data-del-rec"));
+            if (r.error) { toast("削除に失敗しました"); return; }
+            toast("記録を削除しました");
+            queueRefetch();
+          });
+        });
+      }
+      function renderMemo() {
+        var ta = $("memo-text");
+        if (document.activeElement !== ta) ta.value = state.memo || "";
+      }
+
+      /* ================= アクション ================= */
+      function confirmAction(msg) {
+        // ブラウザ標準confirmはサンドボックスで効かない場合があるため、シート型で確認する
+        return new Promise(function (resolve) {
+          openSheet(
+            '<h3>確認</h3><p class="sheet-sub">' + esc(msg) + '</p>' +
+            '<div class="sheet-actions"><button id="cf-no">やめる</button><button class="primary" id="cf-yes">実行する</button></div>',
+            function (root) {
+              root.querySelector("#cf-no").addEventListener("click", function () { closeSheet(); resolve(false); });
+              root.querySelector("#cf-yes").addEventListener("click", function () { closeSheet(); resolve(true); });
+            }
+          );
+        });
+      }
+      async function doSkip(occ) {
+        var ok = await confirmAction("「" + occ.task.name + "」の " + fmtMD(occ.scheduled) + " の回をスキップしますか？");
+        if (!ok) return;
+        var r = await upsertException(occ, { kind: "skip", moved_to: null });
+        if (r.error) { toast("スキップに失敗しました"); return; }
+        toast("スキップしました");
+        queueRefetch();
+      }
+      function existingException(occ) {
+        return state.exceptions.filter(function (e) {
+          return String(e.task_id) === String(occ.task.id) && e.scheduled_date === occ.scheduled;
+        })[0] || null;
+      }
+      async function upsertException(occ, fields) {
+        var ex = existingException(occ);
+        if (ex) {
+          return sb.from("occurrence_exceptions").update(fields).eq("id", ex.id);
+        }
+        return sb.from("occurrence_exceptions").insert({
+          task_id: occ.task.id, scheduled_date: occ.scheduled, kind: fields.kind, moved_to: fields.moved_to
+        });
+      }
+
+      /* ================= モーダル共通 ================= */
+      function openSheet(html, onOpen) {
+        closeSheet();
+        var root = $("modal-root");
+        var ov = document.createElement("div");
+        ov.className = "overlay";
+        ov.innerHTML = '<div class="sheet">' + html + '</div>';
+        ov.addEventListener("click", function (e) { if (e.target === ov) closeSheet(); });
+        root.appendChild(ov);
+        document.body.style.overflow = "hidden";
+        if (onOpen) onOpen(ov);
+        return ov;
+      }
+      function closeSheet() {
+        $("modal-root").innerHTML = "";
+        document.body.style.overflow = "";
+      }
+
+      /* ---- 完了モーダル ---- */
+      function openCompleteModal(occ) {
+        var today = todayStr();
+        var selected = {};
+        var sheet = openSheet(
+          '<h3>✓ 完了を記録</h3>' +
+          '<p class="sheet-sub">' + esc(occ.task.name) + '（予定日 ' + fmtMD(occ.scheduled) + '）</p>' +
+          '<div class="field"><label>やった人（複数えらべます）</label><div class="toggle-row" id="cm-people">' +
+          MEMBERS.map(function (m) { return '<button class="toggle-chip" data-person="' + esc(m) + '">' + esc(m) + '</button>'; }).join("") +
+          '</div></div>' +
+          '<div class="field"><label>実施日</label><input type="date" id="cm-date" value="' + today + '" max="' + today + '"></div>' +
+          '<div class="sheet-actions"><button id="cm-cancel">キャンセル</button><button class="primary" id="cm-save" disabled>記録する</button></div>',
+          function (root) {
+            var saveBtn = root.querySelector("#cm-save");
+            root.querySelectorAll("[data-person]").forEach(function (b) {
+              b.addEventListener("click", function () {
+                var p = b.getAttribute("data-person");
+                selected[p] = !selected[p];
+                b.classList.toggle("on", !!selected[p]);
+                saveBtn.disabled = !MEMBERS.some(function (m) { return selected[m]; });
+              });
+            });
+            root.querySelector("#cm-cancel").addEventListener("click", closeSheet);
+            saveBtn.addEventListener("click", async function () {
+              var people = MEMBERS.filter(function (m) { return selected[m]; });
+              var doneDate = root.querySelector("#cm-date").value || today;
+              if (doneDate > today) { toast("実施日は今日以前にしてください"); return; }
+              saveBtn.disabled = true;
+              var r = await sb.from("completions").insert({
+                task_id: occ.task.id, scheduled_date: occ.scheduled, done_date: doneDate, done_by_list: people
+              });
+              if (r.error) { toast("記録に失敗しました"); saveBtn.disabled = false; return; }
+              closeSheet();
+              toast("記録しました 🎉");
+              queueRefetch();
+            });
+          }
+        );
+        return sheet;
+      }
+
+      /* ---- 日付変更モーダル ---- */
+      function openMoveModal(occ) {
+        var sheet = openSheet(
+          '<h3>日付変更</h3>' +
+          '<p class="sheet-sub">「' + esc(occ.task.name) + '」の ' + fmtMD(occ.scheduled) + ' の回を別の日に移します</p>' +
+          '<div class="field"><label>変更先の日付</label><input type="date" id="mv-date" value="' + occ.date + '"></div>' +
+          '<div class="sheet-actions"><button id="mv-cancel">キャンセル</button><button class="primary" id="mv-save">変更する</button></div>',
+          function (root) {
+            root.querySelector("#mv-cancel").addEventListener("click", closeSheet);
+            root.querySelector("#mv-save").addEventListener("click", async function () {
+              var nd = root.querySelector("#mv-date").value;
+              if (!nd) { toast("日付を選んでください"); return; }
+              var r = await upsertException(occ, { kind: "move", moved_to: nd });
+              if (r.error) { toast("変更に失敗しました"); return; }
+              closeSheet();
+              toast(fmtMD(nd) + " に変更しました");
+              queueRefetch();
+            });
+          }
+        );
+        return sheet;
+      }
+
+      /* ---- タスク追加・編集 ---- */
+      function openTaskForm(task) {
+        var isEdit = !!task;
+        var t = task || { name: "", category: "その他", rule_type: "weekly", weekdays: [weekdayOf(todayStr())], weekday: 6, nth: 1, day_of_month: 1, interval_months: 1, anchor_date: todayStr(), anchor_month: todayStr().slice(0, 7) + "-01", start_date: todayStr(), due_date: todayStr() };
+        var selWd = {};
+        (t.weekdays || []).forEach(function (w) { selWd[w] = true; });
+        var catOpts = CATEGORIES.map(function (c) {
+          return '<option value="' + esc(c.name) + '"' + (t.category === c.name ? " selected" : "") + '>' + c.icon + ' ' + esc(c.name) + '</option>';
+        }).join("");
+        var ruleOpts = [
+          ["once", "単発（1回のみ）"], ["weekly", "毎週"], ["biweekly", "隔週"],
+          ["monthly_date", "毎月○日"], ["monthly_nth_weekday", "毎月 第○曜日"], ["months_nth_weekday", "○ヶ月ごと 第○曜日"]
+        ].map(function (r) {
+          return '<option value="' + r[0] + '"' + (t.rule_type === r[0] ? " selected" : "") + '>' + r[1] + '</option>';
+        }).join("");
+        var nthOpts = [[1, "第1"], [2, "第2"], [3, "第3"], [4, "第4"], [5, "最終週"], [6, "第5週（ある月だけ）"]].map(function (n) {
+          return '<option value="' + n[0] + '"' + (t.nth === n[0] ? " selected" : "") + '>' + n[1] + '</option>';
+        }).join("");
+        var wdOpts = WD_NAMES.map(function (n, i) {
+          return '<option value="' + i + '"' + (t.weekday === i ? " selected" : "") + '>' + n + '曜日</option>';
+        }).join("");
+        openSheet(
+          '<h3>' + (isEdit ? "タスクを編集" : "タスクを追加") + '</h3>' +
+          '<p class="sheet-sub">' + (isEdit ? "内容を変更して保存してください" : "新しいやることを登録します") + '</p>' +
+          '<div class="field"><label>名前</label><input type="text" id="tf-name" value="' + esc(t.name) + '" placeholder="例：猫のトイレ掃除"></div>' +
+          '<div class="field"><label>カテゴリ</label><select id="tf-category">' + catOpts + '</select></div>' +
+          '<div class="field"><label>繰り返し</label><select id="tf-rule">' + ruleOpts + '</select></div>' +
+          '<div class="field rule-fields" data-rule="once"><label>日付</label><input type="date" id="tf-due" value="' + (t.due_date || todayStr()) + '"></div>' +
+          '<div class="field rule-fields" data-rule="weekly"><label>曜日（複数えらべます）</label><div class="wd-row" id="tf-weekdays">' +
+            WD_NAMES.map(function (n, i) { return '<button class="wd-chip' + (selWd[i] ? " on" : "") + '" data-wd="' + i + '">' + n + '</button>'; }).join("") +
+          '</div></div>' +
+          '<div class="field rule-fields" data-rule="biweekly"><label>基準日（この日から2週間ごと）</label><input type="date" id="tf-anchor" value="' + (t.anchor_date || todayStr()) + '"></div>' +
+          '<div class="field rule-fields" data-rule="monthly_date"><label>毎月何日？</label><input type="number" id="tf-dom" min="1" max="31" value="' + (t.day_of_month || 1) + '"></div>' +
+          '<div class="field rule-fields" data-rule="monthly_nth_weekday months_nth_weekday"><label>第○曜日</label><div style="display:flex;gap:8px"><select id="tf-nth" style="flex:1">' + nthOpts + '</select><select id="tf-weekday" style="flex:1">' + wdOpts + '</select></div></div>' +
+          '<div class="field rule-fields" data-rule="months_nth_weekday"><label>何ヶ月ごと？</label><input type="number" id="tf-interval" min="1" max="12" value="' + (t.interval_months || 1) + '"></div>' +
+          '<div class="field rule-fields" data-rule="months_nth_weekday"><label>開始月</label><input type="month" id="tf-anchormonth" value="' + (t.anchor_month ? t.anchor_month.slice(0, 7) : todayStr().slice(0, 7)) + '"></div>' +
+          '<div class="field rule-fields" data-rule="weekly monthly_date monthly_nth_weekday"><label>開始日（これより前は予定に入りません）</label><input type="date" id="tf-start" value="' + (t.start_date || todayStr()) + '"></div>' +
+          '<div class="sheet-actions"><button id="tf-cancel">キャンセル</button><button class="primary" id="tf-save">保存する</button></div>' +
+          (isEdit ? '<div class="sheet-actions"><button class="danger" id="tf-delete">このタスクを削除</button></div>' : ""),
+          function (root) {
+            var ruleSel = root.querySelector("#tf-rule");
+            function syncRuleFields() {
+              var rt = ruleSel.value;
+              root.querySelectorAll(".rule-fields").forEach(function (f) {
+                var rules = f.getAttribute("data-rule").split(" ");
+                f.classList.toggle("hidden", rules.indexOf(rt) < 0);
+              });
+            }
+            ruleSel.addEventListener("change", syncRuleFields);
+            syncRuleFields();
+            root.querySelectorAll("#tf-weekdays .wd-chip").forEach(function (b) {
+              b.addEventListener("click", function () {
+                var w = Number(b.getAttribute("data-wd"));
+                selWd[w] = !selWd[w];
+                b.classList.toggle("on", !!selWd[w]);
+              });
+            });
+            root.querySelector("#tf-cancel").addEventListener("click", closeSheet);
+            root.querySelector("#tf-save").addEventListener("click", async function () {
+              var name = root.querySelector("#tf-name").value.trim();
+              if (!name) { toast("名前を入力してください"); return; }
+              var rt = ruleSel.value;
+              var row = {
+                name: name, category: root.querySelector("#tf-category").value, rule_type: rt,
+                weekdays: null, weekday: null, nth: null, day_of_month: null,
+                interval_months: null, anchor_date: null, anchor_month: null, start_date: null, due_date: null
+              };
+              if (rt === "once") {
+                row.due_date = root.querySelector("#tf-due").value;
+                if (!row.due_date) { toast("日付を選んでください"); return; }
+              } else if (rt === "weekly") {
+                row.weekdays = Object.keys(selWd).filter(function (k) { return selWd[k]; }).map(Number).sort(function (a, b) { return a - b; });
+                if (!row.weekdays.length) { toast("曜日を1つ以上選んでください"); return; }
+                row.start_date = root.querySelector("#tf-start").value || todayStr();
+              } else if (rt === "biweekly") {
+                row.anchor_date = root.querySelector("#tf-anchor").value;
+                if (!row.anchor_date) { toast("基準日を選んでください"); return; }
+              } else if (rt === "monthly_date") {
+                row.day_of_month = Math.min(31, Math.max(1, Number(root.querySelector("#tf-dom").value) || 1));
+                row.start_date = root.querySelector("#tf-start").value || todayStr();
+              } else if (rt === "monthly_nth_weekday") {
+                row.nth = Number(root.querySelector("#tf-nth").value);
+                row.weekday = Number(root.querySelector("#tf-weekday").value);
+                row.start_date = root.querySelector("#tf-start").value || todayStr();
+              } else if (rt === "months_nth_weekday") {
+                row.nth = Number(root.querySelector("#tf-nth").value);
+                row.weekday = Number(root.querySelector("#tf-weekday").value);
+                row.interval_months = Math.min(12, Math.max(1, Number(root.querySelector("#tf-interval").value) || 1));
+                var am = root.querySelector("#tf-anchormonth").value;
+                if (!am) { toast("開始月を選んでください"); return; }
+                row.anchor_month = am + "-01";
+              }
+              var r = isEdit
+                ? await sb.from("tasks").update(row).eq("id", t.id)
+                : await sb.from("tasks").insert(row);
+              if (r.error) { toast("保存に失敗しました"); return; }
+              closeSheet();
+              toast(isEdit ? "タスクを更新しました" : "タスクを追加しました");
+              queueRefetch();
+            });
+            var delBtn = root.querySelector("#tf-delete");
+            if (delBtn) {
+              delBtn.addEventListener("click", async function () {
+                var ok = await confirmAction("「" + t.name + "」を削除しますか？（履歴も消えます）");
+                if (!ok) return;
+                await sb.from("completions").delete().eq("task_id", t.id);
+                await sb.from("occurrence_exceptions").delete().eq("task_id", t.id);
+                var r = await sb.from("tasks").delete().eq("id", t.id);
+                if (r.error) { toast("削除に失敗しました"); return; }
+                closeSheet();
+                toast("タスクを削除しました");
+                queueRefetch();
+              });
+            }
+          }
+        );
+      }
+
+      /* ---- お手伝い記録 ---- */
+      async function recordChore(choreId, kind) {
+        var ch = state.chores.filter(function (x) { return String(x.id) === String(choreId); })[0];
+        if (!ch) return;
+        var date = $("chore-date").value || todayStr();
+        var amount = kind === "self" ? selfPrice(ch.base_price) : ch.base_price;
+        var r = await sb.from("chore_records").insert({
+          chore_id: ch.id, chore_name: ch.name, child_name: ui.choreChild, done_on: date, kind: kind, amount: amount
+        });
+        if (r.error) { toast("記録に失敗しました"); return; }
+        toast(ui.choreChild + " ・ " + ch.name + " " + yen(amount) + " を記録しました");
+        queueRefetch();
+      }
+
+      /* ---- お手伝い項目フォーム ---- */
+      function openChoreForm(chore) {
+        var isEdit = !!chore;
+        var c = chore || { name: "", base_price: 100 };
+        openSheet(
+          '<h3>' + (isEdit ? "項目を編集" : "項目を追加") + '</h3>' +
+          '<p class="sheet-sub">「自分から」の金額は基準価格の1.5倍（10円単位に四捨五入）で自動計算されます</p>' +
+          '<div class="field"><label>項目名</label><input type="text" id="cf-name" value="' + esc(c.name) + '" placeholder="例：お風呂掃除"></div>' +
+          '<div class="field"><label>基準価格（円）</label><input type="number" id="cf-price" min="0" step="10" value="' + (c.base_price || 0) + '"></div>' +
+          '<div class="field"><label>自分から価格（プレビュー）</label><div id="cf-preview" style="font-weight:700"></div></div>' +
+          '<div class="sheet-actions"><button id="cf-cancel">キャンセル</button><button class="primary" id="cf-save">保存する</button></div>' +
+          (isEdit ? '<div class="sheet-actions"><button class="danger" id="cf-delete">この項目を削除</button></div>' : ""),
+          function (root) {
+            var priceIn = root.querySelector("#cf-price");
+            function syncPreview() {
+              root.querySelector("#cf-preview").textContent = yen(selfPrice(Number(priceIn.value) || 0));
+            }
+            priceIn.addEventListener("input", syncPreview);
+            syncPreview();
+            root.querySelector("#cf-cancel").addEventListener("click", closeSheet);
+            root.querySelector("#cf-save").addEventListener("click", async function () {
+              var name = root.querySelector("#cf-name").value.trim();
+              var price = Number(priceIn.value);
+              if (!name) { toast("項目名を入力してください"); return; }
+              if (!(price >= 0)) { toast("価格を入力してください"); return; }
+              var r = isEdit
+                ? await sb.from("chores").update({ name: name, base_price: price }).eq("id", c.id)
+                : await sb.from("chores").insert({ name: name, base_price: price });
+              if (r.error) { toast("保存に失敗しました"); return; }
+              closeSheet();
+              toast(isEdit ? "項目を更新しました" : "項目を追加しました");
+              queueRefetch();
+            });
+            var delBtn = root.querySelector("#cf-delete");
+            if (delBtn) {
+              delBtn.addEventListener("click", async function () {
+                var ok = await confirmAction("「" + c.name + "」を削除しますか？（過去の記録は残ります）");
+                if (!ok) return;
+                var r = await sb.from("chores").delete().eq("id", c.id);
+                if (r.error) { toast("削除に失敗しました"); return; }
+                closeSheet();
+                toast("項目を削除しました");
+                queueRefetch();
+              });
+            }
+          }
+        );
+      }
+
+      /* ================= 家族コード ゲート ================= */
+      async function initGate() {
+        var gate = $("gate"), msg = $("gate-msg"), btn = $("gate-btn"), input = $("gate-input"), err = $("gate-err");
+        gate.classList.remove("hidden");
+        var mode = "enter"; // enter | create
+        var serverCode = null;
+        try {
+          var r = await sb.from("app_kv").select("*").eq("key", "family_code");
+          if (r.error) throw r.error;
+          var row = (r.data || [])[0];
+          serverCode = row && row.value ? String(row.value).trim() : null;
+        } catch (e) {
+          msg.textContent = "サーバーに接続できませんでした。通信環境を確認して、もう一度お試しください。";
+          btn.textContent = "再読み込み";
+          btn.addEventListener("click", function () { location.reload(); });
+          input.classList.add("hidden");
+          return;
+        }
+        if (!serverCode) {
+          mode = "create";
+          msg.textContent = "最初に、家族だけが知る「家族コード」を決めてください。家族みんなで同じコードを使います。";
+          btn.textContent = "コードを決めて入る";
+          input.placeholder = "家族コードを決める（例：ひらがな4文字）";
+        } else {
+          var saved = null;
+          try { saved = localStorage.getItem(LS_CODE_KEY); } catch (e) {}
+          if (saved && saved === serverCode) { enterApp(); return; }
+          msg.textContent = "家族コードを入力してください。";
+          btn.textContent = "入る";
+        }
+        async function submit() {
+          var v = input.value.trim();
+          err.textContent = "";
+          if (!v) { err.textContent = "コードを入力してください"; return; }
+          if (mode === "create") {
+            btn.disabled = true;
+            var r2 = await sb.from("app_kv").upsert({ key: "family_code", value: v }, { onConflict: "key" });
+            btn.disabled = false;
+            if (r2.error) { err.textContent = "保存に失敗しました。もう一度お試しください。"; return; }
+            try { localStorage.setItem(LS_CODE_KEY, v); } catch (e) {}
+            enterApp();
+          } else {
+            if (v === serverCode) {
+              try { localStorage.setItem(LS_CODE_KEY, v); } catch (e) {}
+              enterApp();
+            } else {
+              err.textContent = "コードが違います";
+              input.select();
+            }
+          }
+        }
+        btn.addEventListener("click", submit);
+        input.addEventListener("keydown", function (e) { if (e.key === "Enter") submit(); });
+        input.focus();
+      }
+      function enterApp() {
+        $("gate").classList.add("hidden");
+        $("app").classList.remove("hidden");
+        fetchAll().catch(function (e) {
+          console.error(e);
+          toast("データの読み込みに失敗しました");
+        });
+        startSync();
+      }
+
+      /* ================= 同期（Realtime＋ポーリング） ================= */
+      var syncStarted = false;
+      function startSync() {
+        if (syncStarted) return;
+        syncStarted = true;
+        try {
+          var ch = sb.channel("family-tasks-sync");
+          ["tasks", "completions", "occurrence_exceptions", "chores", "chore_records", "app_kv"].forEach(function (tbl) {
+            ch.on("postgres_changes", { event: "*", schema: "public", table: tbl }, function () { queueRefetch(); });
+          });
+          ch.subscribe();
+        } catch (e) { console.warn("realtime unavailable", e); }
+        setInterval(function () {
+          if (!document.hidden) queueRefetch();
+        }, 30000);
+        document.addEventListener("visibilitychange", function () {
+          if (!document.hidden) queueRefetch();
+        });
+        window.addEventListener("focus", queueRefetch);
+      }
+
+      /* ================= 初期化 ================= */
+      document.addEventListener("DOMContentLoaded", function () {
+        // タブ切り替え
+        $("tabbar").querySelectorAll("button[data-tab]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            ui.tab = b.getAttribute("data-tab");
+            $("tabbar").querySelectorAll("button").forEach(function (x) { x.classList.toggle("on", x === b); });
+            ["today", "tasks", "history", "chores", "memo"].forEach(function (name) {
+              $("view-" + name).classList.toggle("hidden", name !== ui.tab);
+            });
+            window.scrollTo(0, 0);
+            if (ui.tab === "chores") { var d = $("chore-date"); if (d && !d.value) d.value = todayStr(); }
+          });
+        });
+        $("add-task-btn").addEventListener("click", function () { openTaskForm(null); });
+        $("add-chore-btn").addEventListener("click", function () { openChoreForm(null); });
+        $("memo-save").addEventListener("click", async function () {
+          var btn = $("memo-save"), st = $("memo-status");
+          btn.disabled = true;
+          st.textContent = "保存中…";
+          var r = await sb.from("app_kv").upsert({ key: "memo", value: $("memo-text").value }, { onConflict: "key" });
+          btn.disabled = false;
+          if (r.error) { st.textContent = "保存に失敗しました"; return; }
+          state.memo = $("memo-text").value;
+          st.textContent = "保存しました ✓";
+          setTimeout(function () { st.textContent = ""; }, 3000);
+        });
+        // Supabase接続（CDNが1つ落ちていても予備から読み直す）
+        function bootSupabase() {
+          sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+          initGate();
+        }
+        if (window.supabase) {
+          bootSupabase();
+        } else {
+          var alt = document.createElement("script");
+          alt.src = "https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.min.js";
+          alt.onload = function () {
+            if (window.supabase) bootSupabase();
+            else showLibError();
+          };
+          alt.onerror = showLibError;
+          document.head.appendChild(alt);
+        }
+        function showLibError() {
+          $("gate").classList.remove("hidden");
+          $("gate-msg").textContent = "ライブラリの読み込みに失敗しました。通信環境を確認して再読み込みしてください。";
+          $("gate-btn").textContent = "再読み込み";
+          $("gate-btn").addEventListener("click", function () { location.reload(); });
+          $("gate-input").classList.add("hidden");
+        }
+      });
+    </script>
+  </body>
+</html>
