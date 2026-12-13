@@ -920,12 +920,13 @@
               var rt = ruleSel.value;
               var row = {
                 name: name, category: root.querySelector("#tf-category").value, rule_type: rt,
-                weekdays: null, weekday: null, nth: null, day_of_month: null,
-                interval_months: null, anchor_date: null, anchor_month: null, start_date: null, due_date: null
+                weekdays: [], weekday: null, nth: null, day_of_month: null,
+                interval_months: null, anchor_date: null, anchor_month: null, start_date: todayStr(), due_date: null
               };
               if (rt === "once") {
                 row.due_date = root.querySelector("#tf-due").value;
                 if (!row.due_date) { toast("日付を選んでください"); return; }
+                row.start_date = row.due_date;
               } else if (rt === "weekly") {
                 row.weekdays = Object.keys(selWd).filter(function (k) { return selWd[k]; }).map(Number).sort(function (a, b) { return a - b; });
                 if (!row.weekdays.length) { toast("曜日を1つ以上選んでください"); return; }
@@ -933,6 +934,7 @@
               } else if (rt === "biweekly") {
                 row.anchor_date = root.querySelector("#tf-anchor").value;
                 if (!row.anchor_date) { toast("基準日を選んでください"); return; }
+                row.start_date = row.anchor_date;
               } else if (rt === "monthly_date") {
                 row.day_of_month = Math.min(31, Math.max(1, Number(root.querySelector("#tf-dom").value) || 1));
                 row.start_date = root.querySelector("#tf-start").value || todayStr();
@@ -947,6 +949,7 @@
                 var am = root.querySelector("#tf-anchormonth").value;
                 if (!am) { toast("開始月を選んでください"); return; }
                 row.anchor_month = am + "-01";
+                row.start_date = row.anchor_month;
               }
               var r = isEdit
                 ? await sb.from("tasks").update(row).eq("id", t.id)
