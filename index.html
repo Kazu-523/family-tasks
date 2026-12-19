@@ -348,6 +348,10 @@
       function fmtFull(s) { var p = parts(s); return p.y + "年" + p.m + "月" + p.d + "日(" + WD_NAMES[weekdayOf(s)] + ")"; }
       function selfPrice(base) { return Math.round(base * 1.5 / 10) * 10; }
       function yen(n) { return "¥" + Number(n).toLocaleString("ja-JP"); }
+      function selfPriceFor(ch) {
+        var v = state.choreSelfPrices[String(ch.id)];
+        return (v != null && !isNaN(v)) ? v : selfPrice(ch.base_price);
+      }
       function isEarningRecord(r) { return r.kind === "self" || r.kind === "asked"; }
       function isAdvanceRecord(r) { return r.kind === "advance_cash" || r.kind === "advance_item"; }
       function esc(s) {
@@ -432,7 +436,7 @@
       var sb = null;
       var state = {
         tasks: [], completions: [], exceptions: [], chores: [], choreRecords: [],
-        memo: "", loaded: false, lastSync: null
+        choreSelfPrices: {}, memo: "", loaded: false, lastSync: null
       };
       var ui = { tab: "today", choreChild: null, modalCleanup: null };
 
@@ -458,7 +462,8 @@
           sb.from("occurrence_exceptions").select("*").order("scheduled_date", { ascending: false }),
           sb.from("chores").select("*").order("id"),
           sb.from("chore_records").select("*").order("done_on", { ascending: false }).order("id", { ascending: false }),
-          sb.from("app_kv").select("*").eq("key", "memo")
+          sb.from("app_kv").select("*").eq("key", "memo"),
+          sb.from("app_kv").select("*").like("key", "chore_self_price:%")
         ]);
         for (var i = 0; i < res.length; i++) {
           if (res[i].error) throw res[i].error;
@@ -470,6 +475,13 @@
         state.choreRecords = res[4].data || [];
         var memoRow = (res[5].data || [])[0];
         state.memo = memoRow ? (memoRow.value || "") : "";
+        var spMap = {};
+        (res[6].data || []).forEach(function (row) {
+          var cid = row.key.slice("chore_self_price:".length);
+          var n = Number(row.value);
+          if (!isNaN(n)) spMap[cid] = n;
+        });
+        state.choreSelfPrices = spMap;
         state.loaded = true;
         state.lastSync = new Date();
         render();
@@ -707,10 +719,10 @@
         items.innerHTML = state.chores.length
           ? state.chores.map(function (ch) {
               return '<div class="chore-item"><div class="chore-head"><span class="cname">' + esc(ch.name) + '</span>' +
-                '<span class="base">基準 ' + yen(ch.base_price) + '</span>' +
+                '<span class="base">言われて ' + yen(ch.base_price) + '</span>' +
                 '<button class="mini-btn" data-edit-chore="' + ch.id + '">編集</button></div>' +
                 '<div class="split">' +
-                '<button class="self" data-rec="' + ch.id + '|self">自分から<small>' + yen(selfPrice(ch.base_price)) + '</small></button>' +
+                '<button class="self" data-rec="' + ch.id + '|self">自分から<small>' + yen(selfPriceFor(ch)) + '</small></button>' +
                 '<button class="asked" data-rec="' + ch.id + '|asked">言われて<small>' + yen(ch.base_price) + '</small></button>' +
                 '</div></div>';
             }).join("")
@@ -1002,7 +1014,7 @@
         if (!ch) return;
         if (!ui.choreChild) { toast("まず「誰がやった？」で子どもを選んでください"); return; }
         var date = $("chore-date").value || todayStr();
-        var amount = kind === "self" ? selfPrice(ch.base_price) : ch.base_price;
+        var amount = kind === "self" ? selfPriceFor(ch) : ch.base_price;
         var r = await sb.from("chore_records").insert({
           chore_id: ch.id, chore_name: ch.name, child_name: ui.choreChild, done_on: date, kind: kind, amount: amount
         });
@@ -1083,29 +1095,32 @@
         var c = chore || { name: "", base_price: 100 };
         openSheet(
           '<h3>' + (isEdit ? "項目を編集" : "項目を追加") + '</h3>' +
-          '<p class="sheet-sub">「自分から」の金額は基準価格の1.5倍（10円単位に四捨五入）で自動計算されます</p>' +
+          '<p class="sheet-sub">「言われて」と「自分から」の金額は、それぞれ別々に決められます</p>' +
           '<div class="field"><label>項目名</label><input type="text" id="cf-name" value="' + esc(c.name) + '" placeholder="例：お風呂掃除"></div>' +
-          '<div class="field"><label>基準価格（円）</label><input type="number" id="cf-price" min="0" step="10" value="' + (c.base_price || 0) + '"></div>' +
-          '<div class="field"><label>自分から価格（プレビュー）</label><div id="cf-preview" style="font-weight:700"></div></div>' +
+          '<div class="field"><label>言われて価格（円）</label><input type="number" id="cf-price" min="0" step="10" value="' + (c.base_price || 0) + '"></div>' +
+          '<div class="field"><label>自分から価格（円）</label><input type="number" id="cf-self-price" min="0" step="10" value="' + (isEdit ? selfPriceFor(c) : selfPrice(c.base_price || 0)) + '"></div>' +
           '<div class="sheet-actions"><button id="cf-cancel">キャンセル</button><button class="primary" id="cf-save">保存する</button></div>' +
           (isEdit ? '<div class="sheet-actions"><button class="danger" id="cf-delete">この項目を削除</button></div>' : ""),
           function (root) {
-            var priceIn = root.querySelector("#cf-price");
-            function syncPreview() {
-              root.querySelector("#cf-preview").textContent = yen(selfPrice(Number(priceIn.value) || 0));
-            }
-            priceIn.addEventListener("input", syncPreview);
-            syncPreview();
             root.querySelector("#cf-cancel").addEventListener("click", closeSheet);
             root.querySelector("#cf-save").addEventListener("click", async function () {
               var name = root.querySelector("#cf-name").value.trim();
-              var price = Number(priceIn.value);
+              var price = Number(root.querySelector("#cf-price").value);
+              var selfVal = Number(root.querySelector("#cf-self-price").value);
               if (!name) { toast("項目名を入力してください"); return; }
-              if (!(price >= 0)) { toast("価格を入力してください"); return; }
-              var r = isEdit
-                ? await sb.from("chores").update({ name: name, base_price: price }).eq("id", c.id)
-                : await sb.from("chores").insert({ name: name, base_price: price });
-              if (r.error) { toast("保存に失敗しました"); return; }
+              if (!(price >= 0) || !(selfVal >= 0)) { toast("価格を入力してください"); return; }
+              var choreId = c.id;
+              if (isEdit) {
+                var ru = await sb.from("chores").update({ name: name, base_price: price }).eq("id", c.id);
+                if (ru.error) { toast("保存に失敗しました"); return; }
+              } else {
+                var ri = await sb.from("chores").insert({ name: name, base_price: price }).select();
+                if (ri.error || !(ri.data && ri.data[0])) { toast("保存に失敗しました"); return; }
+                choreId = ri.data[0].id;
+              }
+              var rk = await sb.from("app_kv").upsert({ key: "chore_self_price:" + choreId, value: String(selfVal) }, { onConflict: "key" });
+              if (rk.error) { toast("自分から価格の保存に失敗しました"); return; }
+              state.choreSelfPrices[String(choreId)] = selfVal;
               closeSheet();
               toast(isEdit ? "項目を更新しました" : "項目を追加しました");
               queueRefetch();
@@ -1117,6 +1132,8 @@
                 if (!ok) return;
                 var r = await sb.from("chores").delete().eq("id", c.id);
                 if (r.error) { toast("削除に失敗しました"); return; }
+                await sb.from("app_kv").delete().eq("key", "chore_self_price:" + c.id);
+                delete state.choreSelfPrices[String(c.id)];
                 closeSheet();
                 toast("項目を削除しました");
                 queueRefetch();
