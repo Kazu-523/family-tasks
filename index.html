@@ -282,6 +282,10 @@
           <div id="chore-items"></div>
           <button class="add-btn" id="add-chore-btn">＋ 項目を追加</button>
 
+          <h2>前払い・交換</h2>
+          <p class="sub">お手伝いで貯まる前に渡したお金や、代わりに買った物を記録します。累計から差し引いて「残り」を計算します。</p>
+          <button class="add-btn" id="add-advance-btn">＋ 前払い・交換を記録</button>
+
           <h2>最近の記録</h2>
           <div id="chore-records"></div>
         </section>
@@ -344,6 +348,8 @@
       function fmtFull(s) { var p = parts(s); return p.y + "年" + p.m + "月" + p.d + "日(" + WD_NAMES[weekdayOf(s)] + ")"; }
       function selfPrice(base) { return Math.round(base * 1.5 / 10) * 10; }
       function yen(n) { return "¥" + Number(n).toLocaleString("ja-JP"); }
+      function isEarningRecord(r) { return r.kind === "self" || r.kind === "asked"; }
+      function isAdvanceRecord(r) { return r.kind === "advance_cash" || r.kind === "advance_item"; }
       function esc(s) {
         return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
           return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -428,7 +434,7 @@
         tasks: [], completions: [], exceptions: [], chores: [], choreRecords: [],
         memo: "", loaded: false, lastSync: null
       };
-      var ui = { tab: "today", choreChild: CHILDREN[0], modalCleanup: null };
+      var ui = { tab: "today", choreChild: null, modalCleanup: null };
 
       function $(id) { return document.getElementById(id); }
       var toastTimer = null;
@@ -668,13 +674,18 @@
         var pm = parts(today);
         $("chores-month-label").textContent = pm.y + "年" + pm.m + "月のお手伝い記録";
         $("chores-summary").innerHTML = CHILDREN.map(function (child) {
-          var month = state.choreRecords.filter(function (r) { return r.child_name === child && r.done_on.slice(0, 7) === ym; });
-          var all = state.choreRecords.filter(function (r) { return r.child_name === child; });
+          var month = state.choreRecords.filter(function (r) { return r.child_name === child && r.done_on.slice(0, 7) === ym && isEarningRecord(r); });
+          var all = state.choreRecords.filter(function (r) { return r.child_name === child && isEarningRecord(r); });
+          var advances = state.choreRecords.filter(function (r) { return r.child_name === child && isAdvanceRecord(r); });
           var mAmt = month.reduce(function (s, r) { return s + (r.amount || 0); }, 0);
           var aAmt = all.reduce(function (s, r) { return s + (r.amount || 0); }, 0);
+          var advAmt = advances.reduce(function (s, r) { return s + (r.amount || 0); }, 0);
+          var balance = aAmt - advAmt;
+          var balanceLabel = balance >= 0 ? "残り " + yen(balance) : "前払い超過 " + yen(-balance);
           return '<div class="summary-card"><div class="child">' + esc(child) + '</div>' +
-            '<div class="detail">今月</div><div class="month-amt">' + yen(mAmt) + '</div>' +
-            '<div class="detail">今月 ' + month.length + '件 ・ 累計 ' + yen(aAmt) + '（' + all.length + '件）</div></div>';
+            '<div class="detail">今月のお手伝い</div><div class="month-amt">' + yen(mAmt) + '</div>' +
+            '<div class="detail">今月 ' + month.length + '件 ・ 累計 ' + yen(aAmt) + '（' + all.length + '件）</div>' +
+            '<div class="detail">前払い・交換 累計 ' + yen(advAmt) + ' ・ ' + balanceLabel + '</div></div>';
         }).join("");
         // 誰がやった？
         var row = $("chore-child-row");
@@ -682,7 +693,11 @@
           return '<button class="toggle-chip' + (ui.choreChild === c ? " on" : "") + '" data-child="' + esc(c) + '">' + esc(c) + '</button>';
         }).join("");
         row.querySelectorAll("[data-child]").forEach(function (b) {
-          b.addEventListener("click", function () { ui.choreChild = b.getAttribute("data-child"); renderChores(); });
+          b.addEventListener("click", function () {
+            var child = b.getAttribute("data-child");
+            ui.choreChild = ui.choreChild === child ? null : child;
+            renderChores();
+          });
         });
         var dateInput = $("chore-date");
         if (!dateInput.value) dateInput.value = today;
@@ -716,9 +731,13 @@
         var recs = state.choreRecords.slice(0, 60);
         $("chore-records").innerHTML = recs.length
           ? recs.map(function (r) {
-              return '<div class="rec-row"><div class="grow"><b>' + esc(r.child_name) + '</b> ・ ' + esc(r.chore_name) +
-                '<div class="meta">' + fmtMD(r.done_on) + ' ・ ' + (r.kind === "self" ? "自分から" : "言われて") + '</div></div>' +
-                '<span class="amt">' + yen(r.amount) + '</span>' +
+              var advance = isAdvanceRecord(r);
+              var title = advance ? (r.kind === "advance_item" ? "物と交換" : "前払い") : r.chore_name;
+              var kindLabel = advance ? (r.kind === "advance_item" ? "物と交換" : "現金") : (r.kind === "self" ? "自分から" : "言われて");
+              var memo = advance && r.chore_name ? " ・ " + esc(r.chore_name) : "";
+              return '<div class="rec-row"><div class="grow"><b>' + esc(r.child_name) + '</b> ・ ' + esc(title) +
+                '<div class="meta">' + fmtMD(r.done_on) + ' ・ ' + kindLabel + memo + '</div></div>' +
+                '<span class="amt">' + (advance ? "-" : "") + yen(r.amount) + '</span>' +
                 '<button class="del-x" data-del-rec="' + r.id + '" aria-label="記録を削除">✕</button></div>';
             }).join("")
           : '<div class="empty">記録はまだありません</div>';
@@ -981,6 +1000,7 @@
       async function recordChore(choreId, kind) {
         var ch = state.chores.filter(function (x) { return String(x.id) === String(choreId); })[0];
         if (!ch) return;
+        if (!ui.choreChild) { toast("まず「誰がやった？」で子どもを選んでください"); return; }
         var date = $("chore-date").value || todayStr();
         var amount = kind === "self" ? selfPrice(ch.base_price) : ch.base_price;
         var r = await sb.from("chore_records").insert({
@@ -989,6 +1009,72 @@
         if (r.error) { toast("記録に失敗しました"); return; }
         toast(ui.choreChild + " ・ " + ch.name + " " + yen(amount) + " を記録しました");
         queueRefetch();
+      }
+
+      /* ---- 前払い・交換フォーム ---- */
+      function openAdvanceForm() {
+        var selectedChild = ui.choreChild;
+        var method = "advance_cash";
+        var initialDate = ($("chore-date").value || todayStr());
+        var childOpts = CHILDREN.map(function (c) {
+          return '<button class="toggle-chip' + (selectedChild === c ? " on" : "") + '" data-af-child="' + esc(c) + '">' + esc(c) + '</button>';
+        }).join("");
+        openSheet(
+          '<h3>前払い・交換を記録</h3>' +
+          '<p class="sheet-sub">お手伝いの累計から差し引く金額を記録します。</p>' +
+          '<div class="field"><label>誰に？</label><div class="toggle-row" id="af-child-row">' + childOpts + '</div></div>' +
+          '<div class="field"><label>日付</label><input type="date" id="af-date" value="' + esc(initialDate) + '" max="' + todayStr() + '"></div>' +
+          '<div class="field"><label>方法</label><div class="toggle-row" id="af-method-row">' +
+            '<button class="toggle-chip on" data-af-method="advance_cash">現金</button>' +
+            '<button class="toggle-chip" data-af-method="advance_item">物と交換</button></div></div>' +
+          '<div class="field"><label>金額（円）</label><input type="number" id="af-amount" min="1" step="10" placeholder="例：500"></div>' +
+          '<div class="field"><label id="af-memo-label">メモ（任意）</label><input type="text" id="af-memo" placeholder="例：お小遣いの前払い"></div>' +
+          '<div class="sheet-actions"><button id="af-cancel">キャンセル</button><button class="primary" id="af-save">記録する</button></div>',
+          function (root) {
+            var memo = root.querySelector("#af-memo");
+            var memoLabel = root.querySelector("#af-memo-label");
+            root.querySelectorAll("[data-af-child]").forEach(function (b) {
+              b.addEventListener("click", function () {
+                selectedChild = b.getAttribute("data-af-child");
+                root.querySelectorAll("[data-af-child]").forEach(function (x) { x.classList.toggle("on", x === b); });
+              });
+            });
+            function syncMethod() {
+              root.querySelectorAll("[data-af-method]").forEach(function (x) {
+                x.classList.toggle("on", x.getAttribute("data-af-method") === method);
+              });
+              if (method === "advance_item") {
+                memoLabel.textContent = "何と交換したか";
+                memo.placeholder = "例：カードゲーム";
+              } else {
+                memoLabel.textContent = "メモ（任意）";
+                memo.placeholder = "例：お小遣いの前払い";
+              }
+            }
+            root.querySelectorAll("[data-af-method]").forEach(function (b) {
+              b.addEventListener("click", function () { method = b.getAttribute("data-af-method"); syncMethod(); });
+            });
+            syncMethod();
+            root.querySelector("#af-cancel").addEventListener("click", closeSheet);
+            root.querySelector("#af-save").addEventListener("click", async function () {
+              if (!selectedChild) { toast("誰に渡したか選んでください"); return; }
+              var date = root.querySelector("#af-date").value;
+              if (!date) { toast("日付を選んでください"); return; }
+              if (date > todayStr()) { toast("日付は今日以前にしてください"); return; }
+              var amount = Number(root.querySelector("#af-amount").value);
+              if (!(amount > 0) || Math.floor(amount) !== amount) { toast("金額を入力してください"); return; }
+              var memoText = memo.value.trim();
+              if (method === "advance_item" && !memoText) { toast("何と交換したか入力してください"); return; }
+              var r = await sb.from("chore_records").insert({
+                chore_id: null, chore_name: memoText, child_name: selectedChild, done_on: date, kind: method, amount: amount
+              });
+              if (r.error) { toast("記録に失敗しました"); return; }
+              closeSheet();
+              toast(selectedChild + " ・ " + (method === "advance_item" ? "物と交換" : "前払い") + " " + yen(amount) + " を記録しました");
+              queueRefetch();
+            });
+          }
+        );
       }
 
       /* ---- お手伝い項目フォーム ---- */
@@ -1142,6 +1228,7 @@
         });
         $("add-task-btn").addEventListener("click", function () { openTaskForm(null); });
         $("add-chore-btn").addEventListener("click", function () { openChoreForm(null); });
+        $("add-advance-btn").addEventListener("click", function () { openAdvanceForm(); });
         $("memo-save").addEventListener("click", async function () {
           var btn = $("memo-save"), st = $("memo-status");
           btn.disabled = true;
